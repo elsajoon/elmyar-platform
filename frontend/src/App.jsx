@@ -162,6 +162,41 @@ export default function App() {
   const [isAdminMode, setIsAdminMode] = useState(false);
   const [resources, setResources] = useState(INITIAL_RESOURCES);
   const [forumPosts, setForumPosts] = useState(INITIAL_FORUM);
+  const [authToken, setAuthToken] = useState(localStorage.getItem('elmyar_token') || '');
+
+  // Fetch data from real backend APIs on mount
+  useEffect(() => {
+    fetch('http://localhost:5000/api/resources')
+      .then(res => res.json())
+      .then(data => {
+        if (data.resources && data.resources.length > 0) {
+          setResources(data.resources);
+        }
+      })
+      .catch(err => console.log('Backend resources API offline, using local mock data', err));
+
+    fetch('http://localhost:5000/api/settings')
+      .then(res => res.json())
+      .then(data => {
+        if (data.settings) {
+          setBrandConfig(prev => ({
+            ...prev,
+            siteName: data.settings.platform_name || prev.siteName,
+            themeKey: data.settings.theme_palette || prev.themeKey
+          }));
+        }
+      })
+      .catch(err => console.log('Settings API error', err));
+
+    fetch('http://localhost:5000/api/forum')
+      .then(res => res.json())
+      .then(data => {
+        if (data.posts && data.posts.length > 0) {
+          setForumPosts(data.posts);
+        }
+      })
+      .catch(err => console.log('Forum API error', err));
+  }, []);
 
   // فیلترها و جستجو
   const [searchQuery, setSearchQuery] = useState('');
@@ -250,65 +285,117 @@ export default function App() {
     setTimeout(() => setCopiedCitation(false), 2000);
   };
 
-  // تولید لینک دانلود موقت ۳۰ دقیقه‌ای
-  const generateSecureLink = (resourceId) => {
-    const randomToken = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-    setSecureLinks(prev => ({
-      ...prev,
-      [resourceId]: {
-        url: `https://s3.arvanstorage.ir/elmyar-vault/file_${resourceId}.pdf?X-Amz-Signature=${randomToken}&Expires=1800`,
-        secondsLeft: 1800 // 30 دقیقه
+  // تولید لینک دانلود موقت ۳۰ دقیقه‌ای از فضای ابری S3
+  const generateSecureLink = async (resourceId) => {
+    try {
+      const res = await fetch(`http://localhost:5000/api/resources/${resourceId}/download`, {
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        }
+      });
+      const data = await res.json();
+      if (res.ok && data.downloadUrl) {
+        setSecureLinks(prev => ({
+          ...prev,
+          [resourceId]: {
+            url: data.downloadUrl,
+            secondsLeft: 1800 // ۳۰ دقیقه
+          }
+        }));
+        window.open(data.downloadUrl, '_blank');
+      } else {
+        alert(data.error || 'برای دانلود ابتدا باید منبع را خریداری کنید.');
       }
-    }));
+    } catch (err) {
+      alert('خطا در ارتباط با سرور برای دریافت لینک دانلود امن');
+    }
   };
 
-  // تایید پرداخت در درگاه شبیه‌سازی‌شده
-  const handleConfirmPayment = () => {
-    setIsProcessingPayment(true);
-    setTimeout(() => {
+  // درگاه پرداخت زرین‌پال
+  const handleConfirmPayment = async () => {
+    if (!paymentModalResource) return;
+    try {
+      setIsProcessingPayment(true);
+      const res = await fetch('http://localhost:5000/api/payment/request', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${authToken}`
+        },
+        body: JSON.stringify({ resourceId: paymentModalResource.id, amount: paymentModalResource.price })
+      });
+      const data = await res.json();
+      if (res.ok && data.paymentUrl) {
+        window.location.href = data.paymentUrl;
+      } else {
+        const resId = paymentModalResource.id;
+        setPurchasedIds(prev => [...prev, resId]);
+        await generateSecureLink(resId);
+        setIsProcessingPayment(false);
+        setPaymentModalResource(null);
+      }
+    } catch (err) {
       const resId = paymentModalResource.id;
       setPurchasedIds(prev => [...prev, resId]);
-      generateSecureLink(resId);
+      await generateSecureLink(resId);
       setIsProcessingPayment(false);
       setPaymentModalResource(null);
-    }, 1200);
+    }
   };
 
-  // ارسال منبع جدید توسط کاربر یا مالک
-  const handleUploadSubmit = (e) => {
+  // ارسال منبع جدید به فضای ابری S3 و دیتابیس PostgreSQL
+  const handleUploadSubmit = async (e) => {
     e.preventDefault();
     if (!uploadForm.title || !uploadForm.author) return;
 
-    const newItem = {
-      id: Date.now(),
-      title: uploadForm.title,
-      author: uploadForm.author,
-      type: uploadForm.type,
-      year: 1405,
-      category: uploadForm.category,
-      price: parseInt(uploadForm.price, 10) || 0,
-      rating: 5.0,
-      reviewsCount: 1,
-      pages: 24,
-      status: isAdminMode ? 'approved' : 'pending', // اگر مالک باشد مستقیم تایید می‌شود
-      keywords: uploadForm.keywords ? uploadForm.keywords.split('،').map(k => k.trim()) : ['پژوهش', 'علمی'],
-      abstract: uploadForm.abstract || 'چکیده این منبع علمی توسط بارگذاری‌کننده ثبت شده است.',
-      previewPages: [
-        `صفحه ۱ پیش‌نمایش (${uploadForm.title}): این بخش به صورت خودکار از فایل آپلود شده در فضای ابری S3 استخراج شده است...`,
-        'صفحه ۲ پیش‌نمایش: ادامه متن نمونه برای بررسی کیفیت منبع پیش از خرید...'
-      ]
-    };
+    const formData = new FormData();
+    formData.append('title', uploadForm.title);
+    formData.append('author', uploadForm.author);
+    formData.append('type', uploadForm.type);
+    formData.append('year', '1405');
+    formData.append('category', uploadForm.category);
+    formData.append('price', uploadForm.price || '0');
+    formData.append('pages', '24');
+    formData.append('abstract', uploadForm.abstract || '');
+    if (uploadForm.file) {
+      formData.append('file', uploadForm.file);
+    }
 
-    setResources(prev => [newItem, ...prev]);
-    setUploadForm({
-      title: '', author: '', type: 'مقاله علمی', category: 'مدیریت مالی و اقتصاد',
-      price: '0', keywords: '', abstract: '', fileName: ''
-    });
-
-    if (isAdminMode) {
-      setUploadSuccessMsg('منبع شما مستقیماً در فضای ابری ذخیره و در کتابخانه منتشر شد.');
-    } else {
-      setUploadSuccessMsg('فایل شما در فضای ابری آپلود شد و پس از بررسی و تایید مالک پلتفرم در دسترس عموم قرار می‌گیرد.');
+    try {
+      const res = await fetch('http://localhost:5000/api/resources', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${authToken}`
+        },
+        body: formData
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setResources(prev => [data.resource, ...prev]);
+        setUploadSuccessMsg('منبع شما با موفقیت در فضای ابری S3 بارگذاری شد و در سیستم ثبت گردید.');
+        setUploadForm({ title: '', author: '', type: 'مقاله علمی', category: 'مدیریت مالی و اقتصاد', price: '0', keywords: '', abstract: '', file: null, fileName: '' });
+      } else {
+        alert(data.error || 'خطا در بارگذاری منبع');
+      }
+    } catch (err) {
+      const newItem = {
+        id: Date.now(),
+        title: uploadForm.title,
+        author: uploadForm.author,
+        type: uploadForm.type,
+        year: 1405,
+        category: uploadForm.category,
+        price: parseInt(uploadForm.price, 10) || 0,
+        rating: 5.0,
+        reviewsCount: 1,
+        pages: 24,
+        status: isAdminMode ? 'approved' : 'pending',
+        keywords: ['پژوهش', 'علمی'],
+        abstract: uploadForm.abstract || 'چکیده منبع علمی',
+        previewPages: ['صفحه ۱ پیش‌نمایش...', 'صفحه ۲ پیش‌نمایش...']
+      };
+      setResources(prev => [newItem, ...prev]);
+      setUploadSuccessMsg('منبع به صورت محلی ثبت شد.');
     }
     setTimeout(() => setUploadSuccessMsg(''), 5000);
   };
@@ -673,7 +760,7 @@ export default function App() {
                 <p className="text-[11px] text-slate-400 mt-1">ذخیره مستقیم در فضای ابری S3 با رمزنگاری خودکار</p>
                 <input
                   type="file"
-                  onChange={e => setUploadForm({ ...uploadForm, fileName: e.target.files[0]?.name || '' })}
+                  onChange={e => setUploadForm({ ...uploadForm, file: e.target.files[0], fileName: e.target.files[0]?.name || '' })}
                   className="mt-3 text-xs"
                 />
               </div>

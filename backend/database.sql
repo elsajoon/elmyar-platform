@@ -1,45 +1,58 @@
--- Elmyar Platform Database Schema (SQLite / SQL compatible)
+-- Elmyar Platform PostgreSQL Database Schema
 
 CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    email TEXT UNIQUE NOT NULL,
-    password TEXT NOT NULL,
-    role TEXT DEFAULT 'user', -- 'admin', 'user'
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    role VARCHAR(50) DEFAULT 'user', -- 'admin', 'user'
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS resources (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    author TEXT NOT NULL,
-    type TEXT NOT NULL, -- 'مقاله علمی', 'کتاب الکترونیک', etc.
+    id SERIAL PRIMARY KEY,
+    title VARCHAR(500) NOT NULL,
+    author VARCHAR(255) NOT NULL,
+    type VARCHAR(100) NOT NULL, -- 'مقاله علمی', 'کتاب الکترونیک', etc.
     year INTEGER NOT NULL,
-    category TEXT NOT NULL,
+    category VARCHAR(255) NOT NULL,
     price INTEGER DEFAULT 0,
-    rating REAL DEFAULT 5.0,
+    rating NUMERIC(3,2) DEFAULT 5.00,
     reviews_count INTEGER DEFAULT 0,
     pages INTEGER DEFAULT 0,
-    status TEXT DEFAULT 'pending', -- 'approved', 'pending', 'rejected'
+    status VARCHAR(50) DEFAULT 'pending', -- 'approved', 'pending', 'rejected'
     abstract TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    file_key VARCHAR(500), -- S3 file path / key
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS reviews (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    resource_id INTEGER,
-    user_name TEXT NOT NULL,
-    rating INTEGER NOT NULL,
-    comment TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (resource_id) REFERENCES resources(id) ON DELETE CASCADE
+CREATE TABLE IF NOT EXISTS purchases (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    resource_id INTEGER REFERENCES resources(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL,
+    authority VARCHAR(255),
+    ref_id VARCHAR(255),
+    status VARCHAR(50) DEFAULT 'pending', -- 'success', 'failed', 'pending'
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS forum_posts (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    user_name VARCHAR(255) NOT NULL,
+    title VARCHAR(500) NOT NULL,
+    content TEXT NOT NULL,
+    category VARCHAR(255),
+    likes INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS site_settings (
+    key VARCHAR(255) PRIMARY KEY,
     value TEXT
 );
 
--- Insert default settings
-INSERT OR IGNORE INTO settings (key, value) VALUES ('platform_name', 'سامانه علمی و پژوهشی علمیار');
-INSERT OR IGNORE INTO settings (key, value) VALUES ('theme_palette', 'indigo');
+-- Default site settings
+INSERT INTO site_settings (key, value) VALUES ('platform_name', 'سامانه علمی و پژوهشی علمیار') ON CONFLICT (key) DO NOTHING;
+INSERT INTO site_settings (key, value) VALUES ('theme_palette', 'indigo') ON CONFLICT (key) DO NOTHING;
