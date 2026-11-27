@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { api } from './api';
 import {
   Search, BookOpen, FileText, Presentation, Upload, ShieldCheck,
   CreditCard, Lock, Download, MessageSquare, Star, CheckCircle,
@@ -164,35 +165,32 @@ export default function App() {
   const [forumPosts, setForumPosts] = useState(INITIAL_FORUM);
   const [authToken, setAuthToken] = useState(localStorage.getItem('elmyar_token') || '');
 
-  // Fetch data from real backend APIs on mount
+  // Fetch data from real backend APIs on mount using api module
   useEffect(() => {
-    fetch('http://localhost:5000/api/resources')
-      .then(res => res.json())
-      .then(data => {
-        if (data.resources && data.resources.length > 0) {
-          setResources(data.resources);
+    api.getResources()
+      .then(resList => {
+        if (resList && resList.length > 0) {
+          setResources(resList);
         }
       })
-      .catch(err => console.log('Backend resources API offline, using local mock data', err));
+      .catch(err => console.log('Resources API error', err));
 
-    fetch('http://localhost:5000/api/settings')
-      .then(res => res.json())
-      .then(data => {
-        if (data.settings) {
+    api.getSettings()
+      .then(settings => {
+        if (settings && Object.keys(settings).length > 0) {
           setBrandConfig(prev => ({
             ...prev,
-            siteName: data.settings.platform_name || prev.siteName,
-            themeKey: data.settings.theme_palette || prev.themeKey
+            siteName: settings.platform_name || prev.siteName,
+            themeKey: settings.theme_palette || prev.themeKey
           }));
         }
       })
       .catch(err => console.log('Settings API error', err));
 
-    fetch('http://localhost:5000/api/forum')
-      .then(res => res.json())
-      .then(data => {
-        if (data.posts && data.posts.length > 0) {
-          setForumPosts(data.posts);
+    api.getForumPosts()
+      .then(posts => {
+        if (posts && posts.length > 0) {
+          setForumPosts(posts);
         }
       })
       .catch(err => console.log('Forum API error', err));
@@ -288,13 +286,8 @@ export default function App() {
   // تولید لینک دانلود موقت ۳۰ دقیقه‌ای از فضای ابری S3
   const generateSecureLink = async (resourceId) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/resources/${resourceId}/download`, {
-        headers: {
-          'Authorization': `Bearer ${authToken}`
-        }
-      });
-      const data = await res.json();
-      if (res.ok && data.downloadUrl) {
+      const data = await api.getDownloadUrl(resourceId, authToken);
+      if (data.downloadUrl) {
         setSecureLinks(prev => ({
           ...prev,
           [resourceId]: {
@@ -316,16 +309,8 @@ export default function App() {
     if (!paymentModalResource) return;
     try {
       setIsProcessingPayment(true);
-      const res = await fetch('http://localhost:5000/api/payment/request', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${authToken}`
-        },
-        body: JSON.stringify({ resourceId: paymentModalResource.id, amount: paymentModalResource.price })
-      });
-      const data = await res.json();
-      if (res.ok && data.paymentUrl) {
+      const data = await api.requestPayment(paymentModalResource.id, paymentModalResource.price, authToken);
+      if (data.paymentUrl) {
         window.location.href = data.paymentUrl;
       } else {
         const resId = paymentModalResource.id;
@@ -362,15 +347,8 @@ export default function App() {
     }
 
     try {
-      const res = await fetch('http://localhost:5000/api/resources', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${authToken}`
-        },
-        body: formData
-      });
-      const data = await res.json();
-      if (res.ok) {
+      const data = await api.uploadResource(formData, authToken);
+      if (data.resource) {
         setResources(prev => [data.resource, ...prev]);
         setUploadSuccessMsg('منبع شما با موفقیت در فضای ابری S3 بارگذاری شد و در سیستم ثبت گردید.');
         setUploadForm({ title: '', author: '', type: 'مقاله علمی', category: 'مدیریت مالی و اقتصاد', price: '0', keywords: '', abstract: '', file: null, fileName: '' });
@@ -401,8 +379,13 @@ export default function App() {
   };
 
   // تایید یا رد منبع در پنل مدیریت
-  const handleApproveResource = (id) => {
-    setResources(prev => prev.map(r => r.id === id ? { ...r, status: 'approved' } : r));
+  const handleApproveResource = async (id) => {
+    try {
+      await api.updateResourceStatus(id, 'approved', authToken);
+      setResources(prev => prev.map(r => r.id === id ? { ...r, status: 'approved' } : r));
+    } catch (err) {
+      setResources(prev => prev.map(r => r.id === id ? { ...r, status: 'approved' } : r));
+    }
   };
 
   const handleRejectResource = (id) => {
