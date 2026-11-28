@@ -1,9 +1,10 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { api } from './api';
+import UserDashboard from './UserDashboard';
 import {
   Search, BookOpen, FileText, Presentation, Upload, ShieldCheck,
   CreditCard, Lock, Download, MessageSquare, Star, CheckCircle,
-  Clock, Filter, Eye, Quote, AlertTriangle, Globe, User,
+  Clock, Filter, Eye, EyeOff, Quote, AlertTriangle, Globe, User,
   Settings, Plus, X, ChevronLeft, Sparkles, Database, Cloud,
   Check, XCircle, Send, ExternalLink, Palette, Image as ImageIcon
 } from 'lucide-react';
@@ -168,6 +169,8 @@ export default function App() {
   const [authModal, setAuthModal] = useState(null); // 'login' | 'register' | null
   const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
   const [authError, setAuthError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showDashboard, setShowDashboard] = useState(false);
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -341,6 +344,12 @@ export default function App() {
 
   // تولید لینک دانلود موقت ۳۰ دقیقه‌ای از فضای ابری S3
   const generateSecureLink = async (resourceId) => {
+    if (!authToken || !currentUser) {
+      setSelectedResource(null);
+      setAuthError('برای دانلود یا خرید ابتدا وارد حساب کاربری شوید');
+      setAuthModal('login');
+      return;
+    }
     try {
       const data = await api.getDownloadUrl(resourceId, authToken);
       if (data.downloadUrl) {
@@ -362,6 +371,12 @@ export default function App() {
 
   // درگاه پرداخت زرین‌پال
   const handleConfirmPayment = async () => {
+    if (!authToken || !currentUser) {
+      setPaymentModalResource(null);
+      setAuthError('برای دانلود یا خرید ابتدا وارد حساب کاربری شوید');
+      setAuthModal('login');
+      return;
+    }
     if (!paymentModalResource) return;
     try {
       setIsProcessingPayment(true);
@@ -387,6 +402,11 @@ export default function App() {
   // ارسال منبع جدید به فضای ابری S3 و دیتابیس PostgreSQL
   const handleUploadSubmit = async (e) => {
     e.preventDefault();
+    if (!authToken || !currentUser) {
+      setAuthError('برای ارسال منبع ابتدا وارد حساب کاربری شوید');
+      setAuthModal('login');
+      return;
+    }
     if (!uploadForm.title || !uploadForm.author) return;
 
     const formData = new FormData();
@@ -487,7 +507,11 @@ export default function App() {
         <div className="flex items-center gap-2">
           {currentUser ? (
             <div className="flex items-center gap-3">
-              <span className="text-emerald-300 font-bold flex items-center gap-1">
+              <span
+                onClick={() => setShowDashboard(true)}
+                className="text-emerald-300 font-bold flex items-center gap-1 cursor-pointer hover:underline"
+                title="کلیک برای ورود به پنل کاربری"
+              >
                 <User className="w-3.5 h-3.5" /> {currentUser.name} ({currentUser.role === 'admin' ? 'مالک' : 'کاربر'})
               </span>
               {currentUser.role === 'admin' && (
@@ -1253,15 +1277,24 @@ export default function App() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">رمز عبور *</label>
-                <input
-                  type="password"
-                  required
-                  value={authForm.password}
-                  onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
-                  placeholder="••••••••"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                  dir="ltr"
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={authForm.password}
+                    onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
+                    placeholder="••••••••"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm pl-10"
+                    dir="ltr"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <button
@@ -1291,6 +1324,20 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* پنل کاربری پیشرفته */}
+      {showDashboard && (
+        <UserDashboard
+          currentUser={currentUser}
+          authToken={authToken}
+          onClose={() => setShowDashboard(false)}
+          theme={theme}
+          onDownload={(resId) => {
+            setShowDashboard(false);
+            generateSecureLink(resId);
+          }}
+        />
       )}
     </div>
   );

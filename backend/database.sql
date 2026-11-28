@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS resources (
     status VARCHAR(50) DEFAULT 'pending', -- 'approved', 'pending', 'rejected'
     abstract TEXT,
     file_key VARCHAR(500), -- S3 file path / key
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -53,6 +54,17 @@ CREATE TABLE IF NOT EXISTS site_settings (
     value TEXT
 );
 
+CREATE TABLE IF NOT EXISTS tickets (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    user_name VARCHAR(255) NOT NULL,
+    subject VARCHAR(500) NOT NULL,
+    message TEXT NOT NULL,
+    status VARCHAR(50) DEFAULT 'open', -- 'open', 'answered', 'closed'
+    admin_reply TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Default site settings
-INSERT INTO site_settings (key, value) VALUES ('platform_name', 'سامانه علمی و پژوهشی علمیار') ON CONFLICT (key) DO NOTHING;
+INSERT INTO site_settings (key, value) VALUES ('platform_name', 'علم‌یار | مرجع تخصصی منابع دانشگاهی') ON CONFLICT (key) DO NOTHING;
 INSERT INTO site_settings (key, value) VALUES ('theme_palette', 'indigo') ON CONFLICT (key) DO NOTHING;

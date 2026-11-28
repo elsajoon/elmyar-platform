@@ -126,8 +126,8 @@ app.post('/api/resources', authenticateToken, upload.single('file'), async (req,
       await s3Client.send(new PutObjectCommand(uploadParams));
     }
 
-    const query = `INSERT INTO resources (title, author, type, year, category, price, pages, status, abstract, file_key) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`;
-    const values = [title, author, type, year, category, price || 0, pages || 0, req.user.role === 'admin' ? 'approved' : 'pending', abstract, fileKey];
+    const query = `INSERT INTO resources (title, author, type, year, category, price, pages, status, abstract, file_key, user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`;
+    const values = [title, author, type, year, category, price || 0, pages || 0, req.user.role === 'admin' ? 'approved' : 'pending', abstract, fileKey, req.user.id];
     
     const result = await pool.query(query, values);
     res.json({ resource: result.rows[0], message: 'Resource submitted successfully' });
@@ -175,7 +175,6 @@ app.get('/api/resources/:id/download', authenticateToken, async (req, res) => {
       Key: resource.file_key,
     });
 
-    // Generate Pre-signed URL valid for 30 minutes (1800 seconds)
     const downloadUrl = await getSignedUrl(s3Client, command, { expiresIn: 1800 });
     res.json({ downloadUrl, expiresIn: '30 minutes' });
   } catch (err) {
@@ -204,7 +203,6 @@ app.post('/api/payment/request', authenticateToken, async (req, res) => {
 
     const data = response.data.data;
     if (data && data.code === 100) {
-      // Record pending purchase
       await pool.query(
         'INSERT INTO purchases (user_id, resource_id, amount, authority, status) VALUES ($1, $2, $3, $4, $5)',
         [req.user.id, resourceId, amount, data.authority, 'pending']
@@ -267,7 +265,7 @@ app.get('/api/settings', async (req, res) => {
 
 app.post('/api/settings', authenticateToken, isAdmin, async (req, res) => {
   try {
-    const { settings } = req.body; // object { key: value }
+    const { settings } = req.body;
     for (const [key, value] of Object.entries(settings)) {
       await pool.query(
         'INSERT INTO site_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2',
@@ -298,6 +296,67 @@ app.post('/api/forum', authenticateToken, async (req, res) => {
       [req.user.id, req.user.email, title, content, category]
     );
     res.json({ post: result.rows[0], message: 'Post created successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== USER DASHBOARD & TICKETS ====================
+app.get('/api/user/dashboard', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const purchases = await pool.query('SELECT p.*, r.title, r.price, r.type FROM purchases p JOIN resources r ON p.resource_id = r.id WHERE p.user_id = $1 ORDER BY p.id DESC', [userId]);
+    const submittedResources = await pool.query('SELECT * FROM resources WHERE user_id = $1 ORDER BY id DESC', [userId]);
+    const forumPosts = await pool.query('SELECT * FROM forum_posts WHERE user_id = $1 ORDER BY id DESC', [userId]);
+    const tickets = await pool.query('SELECT * FROM tickets WHERE user_id = $1 ORDER BY id DESC', [userId]);
+
+    res.json({
+      purchases: purchases.rows,
+      submittedResources: submittedResources.rows,
+      forumPosts: forumPosts.rows,
+      tickets: tickets.rows
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/tickets', authenticateToken, async (req, res) => {
+  try {
+    let result;
+    if (req.user.role === 'admin') {
+      result = await pool.query('SELECT * FROM tickets ORDER BY id DESC');
+    } else {
+      result = await pool.query('SELECT * FROM tickets WHERE user_id = $1 ORDER BY id DESC', [req.user.id]);
+    }
+    res.json({ tickets: result.rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tickets', authenticateToken, async (req, res) => {
+  try {
+    const { subject, message } = req.body;
+    const result = await pool.query(
+      'INSERT INTO tickets (user_id, user_name, subject, message, status) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      [req.user.id, req.user.email, subject, message, 'open']
+    );
+    res.json({ ticket: result.rows[0], message: 'Ticket submitted successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/tickets/:id/reply', authenticateToken, isAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { admin_reply } = req.body;
+    const result = await pool.query(
+      'UPDATE tickets SET admin_reply = $1, status = $2 WHERE id = $3 RETURNING *',
+      [admin_reply, 'answered', id]
+    );
+    res.json({ ticket: result.rows[0], message: 'Ticket replied successfully' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

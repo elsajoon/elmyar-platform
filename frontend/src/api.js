@@ -115,5 +115,32 @@ export const api = {
       body: JSON.stringify({ settings })
     });
     return await res.json();
+  },
+
+  async getUserDashboard(token) {
+    const res = await fetch(`${API_BASE}/user/dashboard`, {
+      headers: getAuthHeaders(token)
+    });
+    return await res.json();
+  },
+
+  async getTickets(token) {
+    const res = await fetch(`${API_BASE}/tickets`, {
+      headers: getAuthHeaders(token)
+    });
+    const data = await res.json();
+    return data.tickets || [];
+  },
+
+  async createTicket(ticketData, token) {
+    const res = await fetch(`${API_BASE}/tickets`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(token)
+      },
+      body: JSON.stringify(ticketData)
+    });
+    return await res.json();
   }
 };
