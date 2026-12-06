@@ -63,91 +63,6 @@ const THEME_PALETTES = {
   }
 };
 
-// داده‌های اولیه نمونه برای تست
-const INITIAL_RESOURCES = [
-  {
-    id: 1,
-    title: 'مروری جامع بر رویکردهای نوین بودجه‌ریزی عملیاتی در سازمان‌های بزرگ',
-    author: 'دکتر امیر محی و همکاران',
-    type: 'مقاله علمی',
-    year: 1404,
-    category: 'مدیریت مالی و اقتصاد',
-    price: 45000,
-    rating: 4.9,
-    reviewsCount: 28,
-    pages: 34,
-    status: 'approved',
-    keywords: ['بودجه‌ریزی عملیاتی', 'مدیریت مالی', 'هوش تجاری', 'بهره‌وری'],
-    abstract: 'این پژوهش به بررسی تطبیقی مدل‌های نوین بودجه‌ریزی مبتنی بر عملکرد و نقش هوش مصنوعی در پیش‌بینی جریان‌های نقدی سازمان‌ها در بازه زمانی ۱۴۰۲ تا ۱۴۰۵ می‌پردازد.',
-    previewPages: [
-      'صفحه ۱ (چکیده و مقدمه): در دهه اخیر، تحولات ساختاری در نظام‌های مالی باعث گذار از بودجه‌ریزی سنتی به مدل‌های چابک و مبتنی بر داده شده است...',
-      'صفحه ۲ (ادبیات تحقیق): بررسی ۲۰ مقاله معتبر بین‌المللی نشان می‌دهد سازمان‌هایی که از بودجه‌ریزی غلتان (Rolling Forecast) استفاده می‌کنند، ۳۲٪ خطای پیش‌بینی کمتری دارند...',
-      'صفحه ۳ (روش‌شناسی): جامعه آماری این تحقیق شامل ۱۲۰ شرکت پذیرفته‌شده در بورس اوراق بهادار است که داده‌های مالی آن‌ها تحلیل شده است...'
-    ]
-  },
-  {
-    id: 2,
-    title: 'راهنمای کاربردی معاملات اختیار معامله (Options) و استراتژی‌های پوشش ریسک',
-    author: 'تیم پژوهشی بازار سرمایه',
-    type: 'کتاب الکترونیک',
-    year: 1405,
-    category: 'بازار سرمایه و بورس',
-    price: 120000,
-    rating: 4.8,
-    reviewsCount: 64,
-    pages: 210,
-    status: 'approved',
-    keywords: ['اختیار معامله', 'آپشن', 'پوشش ریسک', 'بلک شولز', 'بورس'],
-    abstract: 'کتاب جامع آموزش گام‌به‌گام معاملات آپشن در بازار سرمایه ایران، شامل فرمول‌های قیمت‌گذاری، یونانی‌ها (Greeks) و ۱۲ استراتژی ترکیبی سودآور در بازارهای صعودی و نزولی.',
-    previewPages: [
-      'فصل اول: مفاهیم پایه اختیار خرید (Call) و اختیار فروش (Put) به زبان ساده...',
-      'فصل دوم: نحوه محاسبه ارزش ذاتی و ارزش زمانی قراردادهای آپشن در تابلو معاملات...',
-      'فصل سوم: پیاده‌سازی استراتژی کاورد کال (Covered Call) برای کسب درآمد ماهانه کم‌ریسک...'
-    ]
-  },
-  {
-    id: 3,
-    title: 'اسلایدهای کارگاه تخصصی معماری میکروسرویس و فضای ابری S3',
-    author: 'مهندس سارا کریمی',
-    type: 'اسلاید کنفرانس',
-    year: 1403,
-    category: 'مهندسی نرم‌افزار و ابری',
-    price: 0,
-    rating: 4.7,
-    reviewsCount: 19,
-    pages: 58,
-    status: 'approved',
-    keywords: ['رایانش ابری', 'S3', 'میکروسرویس', 'امنیت داده'],
-    abstract: 'مجموعه اسلایدهای ارائه‌شده در هشتمین کنفرانس ملی رایانش ابری، شامل الگوهای طراحی ذخیره‌سازی امن فایل‌ها و تولید لینک‌های موقت رمزنگاری‌شده.',
-    previewPages: [
-      'اسلاید ۱: چرا ذخیره‌سازی فایل در دیتابیس اشتباه است؟ بررسی معماری Object Storage...',
-      'اسلاید ۲: مکانیزم تولید Pre-signed URL برای جلوگیری از انتشار غیرمجاز لینک دانلود...',
-      'اسلاید ۳: مقایسه سرویس‌های ابری داخلی و بین‌المللی از نظر سرعت و هزینه...'
-    ]
-  }
-];
-
-const INITIAL_FORUM = [
-  {
-    id: 101,
-    user: 'رضا محمدی (دانشجوی دکتری)',
-    title: 'پیشنهاد منبع برای مدل‌سازی ریسک اعتباری با پایتون',
-    content: 'دوستان کسی مقاله یا کتاب جدیدی در زمینه پیاده‌سازی مدل‌های یادگیری ماشین برای ریسک اعتباری بانک‌ها در همین پلتفرم سراغ دارد؟',
-    date: '۲ ساعت پیش',
-    replies: 4,
-    hidden: false
-  },
-  {
-    id: 102,
-    user: 'مریم حسینی',
-    title: 'درخواست بارگذاری اسلایدهای کنفرانس مالی ۱۴۰۵',
-    content: 'اگر از اساتید یا دانشجویان کسی فایل اسلایدهای همایش هفته گذشته را دارد لطفاً در بخش ارسال منبع بارگذاری کند.',
-    date: 'دیروز',
-    replies: 2,
-    hidden: false
-  }
-];
-
 export default function App() {
   // تنظیمات برند و ظاهر (قابل ویرایش توسط مالک)
   const [brandConfig, setBrandConfig] = useState({
@@ -161,26 +76,11 @@ export default function App() {
 
   // وضعیت‌های اصلی برنامه
   const [activeTab, setActiveTab] = useState('library'); // library, upload, forum, admin
-  const [resources, setResources] = useState(INITIAL_RESOURCES);
-  const [forumPosts, setForumPosts] = useState(INITIAL_FORUM);
-  const [authToken, setAuthToken] = useState(localStorage.getItem('elmyar_token') || '');
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('elmyar_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [isAdminMode, setIsAdminMode] = useState(() => {
-    try {
-      const saved = localStorage.getItem('elmyar_user');
-      const user = saved ? JSON.parse(saved) : null;
-      return user?.role === 'admin';
-    } catch {
-      return false;
-    }
-  });
+  const [resources, setResources] = useState([]);
+  const [forumPosts, setForumPosts] = useState([]);
+  const [authToken, setAuthToken] = useState('');
+  const [currentUser, setCurrentUser] = useState(null);
+  const [isAdminMode, setIsAdminMode] = useState(false);
   const [authModal, setAuthModal] = useState(() =>
     window.location.pathname.replace(/\/$/, '') === '/payment-verify' && !authToken
       ? 'login'
@@ -227,8 +127,6 @@ export default function App() {
 
         setAuthToken(data.token);
         setCurrentUser(data.user);
-        localStorage.setItem('elmyar_token', data.token);
-        localStorage.setItem('elmyar_user', JSON.stringify(data.user));
         if (data.user?.role === 'admin') {
           setIsAdminMode(true);
         } else {
@@ -254,8 +152,6 @@ export default function App() {
       if (data.token) {
         setAuthToken(data.token);
         setCurrentUser(data.user);
-        localStorage.setItem('elmyar_token', data.token);
-        localStorage.setItem('elmyar_user', JSON.stringify(data.user));
         if (data.user?.role === 'admin') {
           setIsAdminMode(true);
         } else {
@@ -320,12 +216,11 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    api.logout().catch(() => {});
     setAuthToken('');
     setCurrentUser(null);
     setIsAdminMode(false);
     setActiveTab('library');
-    localStorage.removeItem('elmyar_token');
-    localStorage.removeItem('elmyar_user');
   };
 
   const handlePromoteUser = async (userId) => {
@@ -373,6 +268,22 @@ export default function App() {
   };
 
   // Fetch data from real backend APIs on mount using api module
+  useEffect(() => {
+    api.getCurrentUser()
+      .then(data => {
+        if (data?.user) {
+          setAuthToken('cookie-session');
+          setCurrentUser(data.user);
+          setIsAdminMode(data.user.role === 'admin');
+        }
+      })
+      .catch(() => {
+        setAuthToken('');
+        setCurrentUser(null);
+        setIsAdminMode(false);
+      });
+  }, []);
+
   useEffect(() => {
     api.getResources()
       .then(resList => {

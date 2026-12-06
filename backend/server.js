@@ -19,6 +19,23 @@ dotenv.config();
 if (!process.env.JWT_SECRET) {
   throw new Error('JWT_SECRET must be configured before starting the server.');
 }
+if (process.env.NODE_ENV === 'production') {
+  const requiredProductionVariables = [
+    'DATABASE_URL',
+    'FRONTEND_URL',
+    'S3_REGION',
+    'S3_ENDPOINT',
+    'S3_BUCKET_NAME',
+    'S3_ACCESS_KEY_ID',
+    'S3_SECRET_ACCESS_KEY',
+    'ZARINPAL_MERCHANT_ID',
+    'ZARINPAL_SANDBOX'
+  ];
+  const missingVariables = requiredProductionVariables.filter(name => !String(process.env[name] || '').trim());
+  if (missingVariables.length > 0) {
+    throw new Error(`Missing required production environment variables: ${missingVariables.join(', ')}`);
+  }
+}
 const allowedFrontendOrigins = new Set(
   (process.env.FRONTEND_URL || '')
     .split(',')
@@ -54,7 +71,8 @@ app.use(cors({
   origin: (origin, callback) => {
     if (!origin || allowedFrontendOrigins.has(origin)) return callback(null, true);
     return callback(null, false);
-  }
+  },
+  credentials: true
 }));
 app.use(express.json({ limit: '64kb' }));
 
@@ -76,6 +94,7 @@ const createRateLimiter = limit => rateLimit({
 const loginRateLimiter = createRateLimiter(10);
 const registerRateLimiter = createRateLimiter(5);
 const forgotPasswordRateLimiter = createRateLimiter(5);
+const resetPasswordRateLimiter = createRateLimiter(5);
 const supportChatRateLimiter = createRateLimiter(10);
 
 const aiBaseUrl = process.env.AI_BASE_URL || 'https://api.avalai.ir/v1';
@@ -115,21 +134,60 @@ pool.connect((err, client, release) => {
 
 // S3 Client Configuration (Arvan Cloud / AWS S3)
 const s3Client = new S3Client({
-  region: process.env.S3_REGION || 'us-east-1',
-  endpoint: process.env.S3_ENDPOINT || 'https://s3.ir-thr-at1.arvanstorage.ir',
-  credentials: {
-    accessKeyId: process.env.S3_ACCESS_KEY_ID || 'mock_access_key',
-    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || 'mock_secret_key',
-  },
+  region: process.env.NODE_ENV === 'production'
+    ? process.env.S3_REGION
+    : (process.env.S3_REGION || 'us-east-1'),
+  endpoint: process.env.NODE_ENV === 'production'
+    ? process.env.S3_ENDPOINT
+    : (process.env.S3_ENDPOINT || 'https://s3.ir-thr-at1.arvanstorage.ir'),
+  credentials: process.env.NODE_ENV === 'production'
+    ? {
+        accessKeyId: process.env.S3_ACCESS_KEY_ID,
+        secretAccessKey: process.env.S3_SECRET_ACCESS_KEY
+      }
+    : {
+        accessKeyId: process.env.S3_ACCESS_KEY_ID || 'mock_access_key',
+        secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || 'mock_secret_key'
+      },
   forcePathStyle: true,
 });
 
 const upload = multer({ storage: multer.memoryStorage() });
 
+const AUTH_COOKIE_NAME = 'elmyar_auth';
+
+const parseCookies = cookieHeader => {
+  const cookies = {};
+  for (const part of String(cookieHeader || '').split(';')) {
+    const separatorIndex = part.indexOf('=');
+    if (separatorIndex < 0) continue;
+    const name = part.slice(0, separatorIndex).trim();
+    const value = part.slice(separatorIndex + 1).trim();
+    if (name) cookies[name] = decodeURIComponent(value);
+  }
+  return cookies;
+};
+
+const setAuthCookie = (res, token) => {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie',
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; Path=/; Max-Age=${7 * 24 * 60 * 60}; SameSite=Lax${secure}`
+  );
+};
+
+const clearAuthCookie = res => {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie',
+    `${AUTH_COOKIE_NAME}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax${secure}`
+  );
+};
+
 // Middleware: Authenticate JWT
 const authenticateToken = (req, res, next) => {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  const bearerToken = authHeader && authHeader.split(' ')[1];
+  const cookieToken = parseCookies(req.headers.cookie)[AUTH_COOKIE_NAME];
+  const token = bearerToken || cookieToken;
   if (!token) return res.status(401).json({ error: 'Access token required' });
 
   jwt.verify(token, process.env.JWT_SECRET, async (err, tokenUser) => {
@@ -190,6 +248,7 @@ app.post('/api/auth/register', registerRateLimiter, async (req, res) => {
     );
     const user = result.rows[0];
     const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    setAuthCookie(res, token);
     res.json({ token, user });
   } catch (err) {
     return respondWithInternalError(res, err, 'Error registering user');
@@ -221,6 +280,7 @@ app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
     }
 
     const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+    setAuthCookie(res, token);
     res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
   } catch (err) {
     return respondWithInternalError(res, err, 'Error logging in user');
@@ -259,7 +319,16 @@ app.post('/api/auth/forgot-password', forgotPasswordRateLimiter, async (req, res
   }
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
+app.get('/api/auth/me', authenticateToken, (req, res) => {
+  res.json({ user: req.user });
+});
+
+app.post('/api/auth/logout', authenticateToken, (req, res) => {
+  clearAuthCookie(res);
+  res.json({ message: 'Logged out successfully' });
+});
+
+app.post('/api/auth/reset-password', resetPasswordRateLimiter, async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const resetToken = req.body?.token;
   const newPassword = req.body?.newPassword;
@@ -417,7 +486,9 @@ app.post('/api/resources', authenticateToken, upload.single('file'), async (req,
     if (req.file) {
       fileKey = `resources/${Date.now()}-${req.file.originalname}`;
       const uploadParams = {
-        Bucket: process.env.S3_BUCKET_NAME || 'elmyar-storage',
+        Bucket: process.env.NODE_ENV === 'production'
+          ? process.env.S3_BUCKET_NAME
+          : (process.env.S3_BUCKET_NAME || 'elmyar-storage'),
         Key: fileKey,
         Body: req.file.buffer,
         ContentType: req.file.mimetype,
@@ -440,6 +511,9 @@ app.patch('/api/resources/:id/status', authenticateToken, isAdmin, async (req, r
   try {
     const { id } = req.params;
     const { status } = req.body; // 'approved', 'rejected'
+    if (!['pending', 'approved', 'rejected'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid resource status' });
+    }
     const result = await pool.query('UPDATE resources SET status = $1 WHERE id = $2 RETURNING *', [status, id]);
     if (result.rows.length === 0) return res.status(404).json({ error: 'Resource not found' });
     res.json({ resource: result.rows[0], message: 'Resource status updated successfully' });
@@ -470,7 +544,9 @@ app.get('/api/resources/:id/download', authenticateToken, async (req, res) => {
     }
 
     const command = new GetObjectCommand({
-      Bucket: process.env.S3_BUCKET_NAME || 'elmyar-storage',
+      Bucket: process.env.NODE_ENV === 'production'
+        ? process.env.S3_BUCKET_NAME
+        : (process.env.S3_BUCKET_NAME || 'elmyar-storage'),
       Key: resource.file_key,
     });
 
@@ -511,7 +587,9 @@ app.post('/api/payment/request', authenticateToken, async (req, res) => {
     );
     purchaseId = pendingPurchase.rows[0].id;
 
-    const callbackUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/payment-verify`;
+    const callbackUrl = `${process.env.NODE_ENV === 'production'
+      ? process.env.FRONTEND_URL
+      : (process.env.FRONTEND_URL || 'http://localhost:5173')}/payment-verify`;
 
     const isSandbox = process.env.ZARINPAL_SANDBOX === 'true';
     const zarinpalUrl = isSandbox 
@@ -519,7 +597,9 @@ app.post('/api/payment/request', authenticateToken, async (req, res) => {
       : 'https://api.zarinpal.com/pg/v4/payment/request.json';
 
     const response = await axios.post(zarinpalUrl, {
-      merchant_id: process.env.ZARINPAL_MERCHANT_ID || '12345678-1234-1234-1234-123456789012',
+      merchant_id: process.env.NODE_ENV === 'production'
+        ? process.env.ZARINPAL_MERCHANT_ID
+        : (process.env.ZARINPAL_MERCHANT_ID || '12345678-1234-1234-1234-123456789012'),
       amount: amount,
       callback_url: callbackUrl,
       description: `خرید فایل علمی شماره ${resourceId}`,
@@ -595,7 +675,9 @@ app.post('/api/payment/verify', authenticateToken, async (req, res) => {
       : 'https://api.zarinpal.com/pg/v4/payment/verify.json';
 
     const response = await axios.post(verifyUrl, {
-      merchant_id: process.env.ZARINPAL_MERCHANT_ID || '12345678-1234-1234-1234-123456789012',
+      merchant_id: process.env.NODE_ENV === 'production'
+        ? process.env.ZARINPAL_MERCHANT_ID
+        : (process.env.ZARINPAL_MERCHANT_ID || '12345678-1234-1234-1234-123456789012'),
       amount: amount,
       authority: authority
     });
@@ -675,9 +757,21 @@ app.get('/api/forum', async (req, res) => {
 app.post('/api/forum', authenticateToken, async (req, res) => {
   try {
     const { title, content, category } = req.body;
+    const normalizedTitle = typeof title === 'string' ? title.trim() : '';
+    const normalizedContent = typeof content === 'string' ? content.trim() : '';
+    const normalizedCategory = typeof category === 'string' ? category.trim() : null;
+    if (normalizedTitle.length < 3 || normalizedTitle.length > 500) {
+      return res.status(400).json({ error: 'عنوان پست باید بین ۳ تا ۵۰۰ نویسه باشد.' });
+    }
+    if (normalizedContent.length < 10 || normalizedContent.length > 5000) {
+      return res.status(400).json({ error: 'متن پست باید بین ۱۰ تا ۵۰۰۰ نویسه باشد.' });
+    }
+    if (normalizedCategory !== null && normalizedCategory.length > 255) {
+      return res.status(400).json({ error: 'دسته‌بندی پست نامعتبر است.' });
+    }
     const result = await pool.query(
       'INSERT INTO forum_posts (user_id, user_name, title, content, category) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [req.user.id, req.user.email, title, content, category]
+      [req.user.id, req.user.email, normalizedTitle, normalizedContent, normalizedCategory]
     );
     res.json({ post: result.rows[0], message: 'Post created successfully' });
   } catch (err) {
@@ -722,9 +816,17 @@ app.get('/api/tickets', authenticateToken, async (req, res) => {
 app.post('/api/tickets', authenticateToken, async (req, res) => {
   try {
     const { subject, message } = req.body;
+    const normalizedSubject = typeof subject === 'string' ? subject.trim() : '';
+    const normalizedMessage = typeof message === 'string' ? message.trim() : '';
+    if (normalizedSubject.length < 3 || normalizedSubject.length > 500) {
+      return res.status(400).json({ error: 'موضوع تیکت باید بین ۳ تا ۵۰۰ نویسه باشد.' });
+    }
+    if (normalizedMessage.length < 10 || normalizedMessage.length > 5000) {
+      return res.status(400).json({ error: 'متن تیکت باید بین ۱۰ تا ۵۰۰۰ نویسه باشد.' });
+    }
     const result = await pool.query(
       'INSERT INTO tickets (user_id, user_name, subject, message, status) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-      [req.user.id, req.user.email, subject, message, 'open']
+      [req.user.id, req.user.email, normalizedSubject, normalizedMessage, 'open']
     );
     res.json({ ticket: result.rows[0], message: 'Ticket submitted successfully' });
   } catch (err) {

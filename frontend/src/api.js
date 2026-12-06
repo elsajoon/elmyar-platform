@@ -1,7 +1,9 @@
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
 
 const getAuthHeaders = (token) => {
-  return token ? { 'Authorization': `Bearer ${token}` } : {};
+  return token && token !== 'cookie-session'
+    ? { 'Authorization': `Bearer ${token}` }
+    : {};
 };
 
 export class ApiResponseError extends Error {
@@ -13,7 +15,10 @@ export class ApiResponseError extends Error {
 }
 
 const request = async (path, options) => {
-  const response = await fetch(`${API_BASE}${path}`, options);
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...(options || {}),
+    credentials: 'include'
+  });
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -29,6 +34,14 @@ const request = async (path, options) => {
 };
 
 export const api = {
+  async getCurrentUser() {
+    return await request('/auth/me');
+  },
+
+  async logout() {
+    return await request('/auth/logout', { method: 'POST' });
+  },
+
   async getResources() {
     const data = await request('/resources');
     return data.resources || [];
