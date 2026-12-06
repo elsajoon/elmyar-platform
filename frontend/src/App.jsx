@@ -1,12 +1,12 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { api } from './api';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { api, ApiResponseError } from './api';
 import UserDashboard from './UserDashboard';
+import SupportChatWidget from './SupportChatWidget';
 import {
-  Search, BookOpen, FileText, Presentation, Upload, ShieldCheck,
+  Search, BookOpen, Upload, ShieldCheck,
   CreditCard, Lock, Download, MessageSquare, Star, CheckCircle,
-  Clock, Filter, Eye, EyeOff, Quote, AlertTriangle, Globe, User,
-  Settings, Plus, X, ChevronLeft, Sparkles, Database, Cloud,
-  Check, XCircle, Send, ExternalLink, Palette, Image as ImageIcon
+  Clock, Eye, EyeOff, Quote, AlertTriangle, Globe, User,
+  Settings, X, Cloud, Check, XCircle, Send, Palette
 } from 'lucide-react';
 
 // پالت‌های رنگی قابل انتخاب توسط مالک در پنل مدیریت
@@ -161,37 +161,88 @@ export default function App() {
 
   // وضعیت‌های اصلی برنامه
   const [activeTab, setActiveTab] = useState('library'); // library, upload, forum, admin
-  const [isAdminMode, setIsAdminMode] = useState(false);
   const [resources, setResources] = useState(INITIAL_RESOURCES);
   const [forumPosts, setForumPosts] = useState(INITIAL_FORUM);
   const [authToken, setAuthToken] = useState(localStorage.getItem('elmyar_token') || '');
-  const [currentUser, setCurrentUser] = useState(JSON.parse(localStorage.getItem('elmyar_user') || 'null'));
-  const [authModal, setAuthModal] = useState(null); // 'login' | 'register' | null
-  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
-  const [authError, setAuthError] = useState('');
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('elmyar_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isAdminMode, setIsAdminMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('elmyar_user');
+      const user = saved ? JSON.parse(saved) : null;
+      return user?.role === 'admin';
+    } catch {
+      return false;
+    }
+  });
+  const [authModal, setAuthModal] = useState(() =>
+    window.location.pathname.replace(/\/$/, '') === '/payment-verify' && !authToken
+      ? 'login'
+      : null
+  ); // 'login' | 'register' | null
+  const [isAdminLogin, setIsAdminLogin] = useState(false);
+  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '', adminSecret: '' });
+  const [authError, setAuthError] = useState(() =>
+    window.location.pathname.replace(/\/$/, '') === '/payment-verify' && !authToken
+      ? 'برای تأیید پرداخت، دوباره وارد حساب کاربری شوید.'
+      : ''
+  );
   const [showPassword, setShowPassword] = useState(false);
   const [showDashboard, setShowDashboard] = useState(false);
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
+  const [adminUsersError, setAdminUsersError] = useState('');
+  const [adminUsersMessage, setAdminUsersMessage] = useState('');
+  const [promotingUserId, setPromotingUserId] = useState(null);
+  const [passwordRecovery, setPasswordRecovery] = useState({ token: '', newPassword: '' });
+  const [passwordRecoveryMessage, setPasswordRecoveryMessage] = useState('');
+  const [adminPasswordUserId, setAdminPasswordUserId] = useState(null);
+  const [adminNewPassword, setAdminNewPassword] = useState('');
+  const [resettingAdminUserId, setResettingAdminUserId] = useState(null);
+
+  const openAdminPanel = () => {
+    setIsAdminMode(true);
+    setAdminUsersLoading(true);
+    setAdminUsersError('');
+    setAdminUsersMessage('');
+    setActiveTab('admin');
+  };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
     try {
-      const data = await api.login(authForm.email, authForm.password);
-      if (data.token) {
+      const data = await api.login(authForm.email, authForm.password, authForm.adminSecret);
+      if (data?.token && data?.user) {
+        if (isAdminLogin && data.user.role !== 'admin') {
+          setAuthError('این حساب دسترسی مدیر ندارد.');
+          return;
+        }
+
         setAuthToken(data.token);
         setCurrentUser(data.user);
         localStorage.setItem('elmyar_token', data.token);
         localStorage.setItem('elmyar_user', JSON.stringify(data.user));
-        if (data.user.role === 'admin') {
+        if (data.user?.role === 'admin') {
           setIsAdminMode(true);
+        } else {
+          setIsAdminMode(false);
         }
+        if (isAdminLogin) openAdminPanel();
         setAuthModal(null);
-        setAuthForm({ name: '', email: '', password: '' });
+        setIsAdminLogin(false);
+        setAuthForm({ name: '', email: '', password: '', adminSecret: '' });
       } else {
-        setAuthError(data.error || 'خطا در ورود به حساب کاربری');
+        setAuthError(data?.error || 'خطا در ورود به حساب کاربری');
       }
     } catch (err) {
-      setAuthError('خطا در ارتباط با سرور');
+      setAuthError(err instanceof ApiResponseError ? err.message : 'خطا در ارتباط با سرور');
     }
   };
 
@@ -199,19 +250,72 @@ export default function App() {
     e.preventDefault();
     setAuthError('');
     try {
-      const data = await api.register(authForm.name, authForm.email, authForm.password);
+      const data = await api.register(authForm.name, authForm.email, authForm.password, authForm.adminSecret);
       if (data.token) {
         setAuthToken(data.token);
         setCurrentUser(data.user);
         localStorage.setItem('elmyar_token', data.token);
         localStorage.setItem('elmyar_user', JSON.stringify(data.user));
+        if (data.user?.role === 'admin') {
+          setIsAdminMode(true);
+        } else {
+          setIsAdminMode(false);
+        }
         setAuthModal(null);
-        setAuthForm({ name: '', email: '', password: '' });
+        setIsAdminLogin(false);
+        setAuthForm({ name: '', email: '', password: '', adminSecret: '' });
       } else {
         setAuthError(data.error || 'خطا در ثبت‌نام');
       }
     } catch (err) {
-      setAuthError('خطا در ارتباط با سرور');
+      setAuthError(err instanceof ApiResponseError ? err.message : 'خطا در ارتباط با سرور');
+    }
+  };
+
+  const handleForgotPasswordSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setPasswordRecoveryMessage('');
+    try {
+      const data = await api.forgotPassword(authForm.email);
+      if (data?.error) {
+        setAuthError(data.error);
+        return;
+      }
+
+      setPasswordRecovery(previous => ({
+        ...previous,
+        token: data?.resetToken || '',
+        newPassword: ''
+      }));
+      setPasswordRecoveryMessage(data?.resetToken
+        ? `کد بازیابی آزمایشی: ${data.resetToken}`
+        : data?.message || 'اگر حسابی با این ایمیل وجود داشته باشد، کد بازیابی صادر شده است.');
+      setAuthModal('forgot-reset');
+    } catch (err) {
+      console.error('Error requesting password reset', err);
+      setAuthError('خطا در ارتباط با سرور.');
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    try {
+      const data = await api.resetPassword(authForm.email, passwordRecovery.token, passwordRecovery.newPassword);
+      if (data?.error) {
+        setAuthError(data.error);
+        return;
+      }
+
+      setPasswordRecoveryMessage(data?.message || 'رمز عبور تغییر کرد. اکنون وارد شوید.');
+      setPasswordRecovery({ token: '', newPassword: '' });
+      setAuthForm(form => ({ ...form, password: '', adminSecret: '' }));
+      setAuthModal('login');
+      setIsAdminLogin(false);
+    } catch (err) {
+      console.error('Error resetting password', err);
+      setAuthError('خطا در ارتباط با سرور.');
     }
   };
 
@@ -222,6 +326,50 @@ export default function App() {
     setActiveTab('library');
     localStorage.removeItem('elmyar_token');
     localStorage.removeItem('elmyar_user');
+  };
+
+  const handlePromoteUser = async (userId) => {
+    setPromotingUserId(userId);
+    setAdminUsersError('');
+    setAdminUsersMessage('');
+    try {
+      const data = await api.updateUserRole(userId, 'admin', authToken);
+      if (data?.error || !data?.user) {
+        setAdminUsersError(data?.error || 'تغییر نقش کاربر انجام نشد.');
+        return;
+      }
+
+      setAdminUsers(users => users.map(user => user.id === data.user.id ? data.user : user));
+      setAdminUsersMessage(`نقش ${data.user.name || data.user.email} به ادمین تغییر کرد؛ برای فعال‌شدن دسترسی، کاربر باید دوباره وارد شود.`);
+    } catch (err) {
+      console.error('Error promoting user to admin', err);
+      setAdminUsersError('خطا در ارتباط با سرور هنگام تغییر نقش کاربر.');
+    } finally {
+      setPromotingUserId(null);
+    }
+  };
+
+  const handleAdminPasswordReset = async (e, userId) => {
+    e.preventDefault();
+    setResettingAdminUserId(userId);
+    setAdminUsersError('');
+    setAdminUsersMessage('');
+    try {
+      const data = await api.resetAdminUserPassword(userId, adminNewPassword, authToken);
+      if (data?.error || !data?.user) {
+        setAdminUsersError(data?.error || 'تغییر رمز عبور انجام نشد.');
+        return;
+      }
+
+      setAdminUsersMessage(`رمز عبور ${data.user.name || data.user.email} تغییر کرد.`);
+      setAdminPasswordUserId(null);
+      setAdminNewPassword('');
+    } catch (err) {
+      console.error('Error resetting user password as admin', err);
+      setAdminUsersError('خطا در ارتباط با سرور هنگام تغییر رمز عبور.');
+    } finally {
+      setResettingAdminUserId(null);
+    }
   };
 
   // Fetch data from real backend APIs on mount using api module
@@ -255,6 +403,30 @@ export default function App() {
       .catch(err => console.log('Forum API error', err));
   }, []);
 
+  useEffect(() => {
+    if (activeTab !== 'admin' || !isAdminMode || !authToken) return undefined;
+
+    let active = true;
+    api.getAdminUsers(authToken)
+      .then(data => {
+        if (!active) return;
+        if (data?.error) {
+          setAdminUsersError(data.error);
+          return;
+        }
+        setAdminUsers(Array.isArray(data?.users) ? data.users : []);
+      })
+      .catch(err => {
+        console.error('Error fetching admin users', err);
+        if (active) setAdminUsersError('خطا در دریافت فهرست کاربران.');
+      })
+      .finally(() => {
+        if (active) setAdminUsersLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [activeTab, isAdminMode, authToken]);
+
   // فیلترها و جستجو
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState('همه');
@@ -270,6 +442,16 @@ export default function App() {
   const [paymentModalResource, setPaymentModalResource] = useState(null);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [purchasedIds, setPurchasedIds] = useState([]);
+  const [paymentCallbackStatus, setPaymentCallbackStatus] = useState(() => {
+    if (window.location.pathname.replace(/\/$/, '') !== '/payment-verify') return null;
+    const params = new URLSearchParams(window.location.search);
+    const authority = params.get('Authority') || params.get('authority');
+    const paymentStatus = params.get('Status') || params.get('status');
+    return authority && paymentStatus?.toUpperCase() === 'OK'
+      ? null
+      : { success: false, message: 'پرداخت انجام نشد یا توسط درگاه تأیید نشد.' };
+  });
+  const paymentCallbackStarted = useRef(false);
   const [secureLinks, setSecureLinks] = useState({}); // { id: { url, secondsLeft } }
 
   // فرم ارسال منبع جدید
@@ -284,6 +466,49 @@ export default function App() {
     fileName: ''
   });
   const [uploadSuccessMsg, setUploadSuccessMsg] = useState('');
+
+  useEffect(() => {
+    if (window.location.pathname.replace(/\/$/, '') !== '/payment-verify'
+      || paymentCallbackStarted.current) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const authority = params.get('Authority') || params.get('authority');
+    const paymentStatus = params.get('Status') || params.get('status');
+    if (!authority || paymentStatus?.toUpperCase() !== 'OK') {
+      paymentCallbackStarted.current = true;
+      window.history.replaceState({}, '', '/');
+      return;
+    }
+
+    if (!authToken) {
+      return;
+    }
+
+    paymentCallbackStarted.current = true;
+    api.verifyPayment(authority, authToken)
+      .then(data => {
+        if (data?.success && data.resourceId !== undefined) {
+          setPurchasedIds(ids => ids.includes(data.resourceId) ? ids : [...ids, data.resourceId]);
+          setPaymentCallbackStatus({
+            success: true,
+            message: `پرداخت با موفقیت تأیید شد. کد پیگیری: ${data.refId || 'ثبت‌شده'}`
+          });
+        } else {
+          setPaymentCallbackStatus({
+            success: false,
+            message: data?.error || 'تأیید پرداخت ناموفق بود.'
+          });
+        }
+      })
+      .catch(err => {
+        console.error('Error verifying payment callback', err);
+        setPaymentCallbackStatus({
+          success: false,
+          message: 'خطا در ارتباط با سرور هنگام تأیید پرداخت.'
+        });
+      })
+      .finally(() => window.history.replaceState({}, '', '/'));
+  }, [authToken]);
 
   // فرم تالار گفتگو
   const [newPostTitle, setNewPostTitle] = useState('');
@@ -348,6 +573,7 @@ export default function App() {
       setSelectedResource(null);
       setAuthError('برای دانلود یا خرید ابتدا وارد حساب کاربری شوید');
       setAuthModal('login');
+      setIsAdminLogin(false);
       return;
     }
     try {
@@ -365,7 +591,7 @@ export default function App() {
         alert(data.error || 'برای دانلود ابتدا باید منبع را خریداری کنید.');
       }
     } catch (err) {
-      alert('خطا در ارتباط با سرور برای دریافت لینک دانلود امن');
+      alert(err instanceof ApiResponseError ? err.message : 'خطا در ارتباط با سرور برای دریافت لینک دانلود امن');
     }
   };
 
@@ -375,27 +601,23 @@ export default function App() {
       setPaymentModalResource(null);
       setAuthError('برای دانلود یا خرید ابتدا وارد حساب کاربری شوید');
       setAuthModal('login');
+      setIsAdminLogin(false);
       return;
     }
     if (!paymentModalResource) return;
+    setIsProcessingPayment(true);
     try {
-      setIsProcessingPayment(true);
-      const data = await api.requestPayment(paymentModalResource.id, paymentModalResource.price, authToken);
+      const data = await api.requestPayment(paymentModalResource.id, authToken);
       if (data.paymentUrl) {
         window.location.href = data.paymentUrl;
       } else {
-        const resId = paymentModalResource.id;
-        setPurchasedIds(prev => [...prev, resId]);
-        await generateSecureLink(resId);
-        setIsProcessingPayment(false);
-        setPaymentModalResource(null);
+        alert(data.error || 'درخواست پرداخت از سرور تأیید نشد.');
       }
     } catch (err) {
-      const resId = paymentModalResource.id;
-      setPurchasedIds(prev => [...prev, resId]);
-      await generateSecureLink(resId);
+      console.error('Error creating payment request', err);
+      alert('خطا در ارتباط با سرور؛ پرداخت ثبت نشد.');
+    } finally {
       setIsProcessingPayment(false);
-      setPaymentModalResource(null);
     }
   };
 
@@ -405,6 +627,7 @@ export default function App() {
     if (!authToken || !currentUser) {
       setAuthError('برای ارسال منبع ابتدا وارد حساب کاربری شوید');
       setAuthModal('login');
+      setIsAdminLogin(false);
       return;
     }
     if (!uploadForm.title || !uploadForm.author) return;
@@ -432,24 +655,9 @@ export default function App() {
         alert(data.error || 'خطا در بارگذاری منبع');
       }
     } catch (err) {
-      const newItem = {
-        id: Date.now(),
-        title: uploadForm.title,
-        author: uploadForm.author,
-        type: uploadForm.type,
-        year: 1405,
-        category: uploadForm.category,
-        price: parseInt(uploadForm.price, 10) || 0,
-        rating: 5.0,
-        reviewsCount: 1,
-        pages: 24,
-        status: isAdminMode ? 'approved' : 'pending',
-        keywords: ['پژوهش', 'علمی'],
-        abstract: uploadForm.abstract || 'چکیده منبع علمی',
-        previewPages: ['صفحه ۱ پیش‌نمایش...', 'صفحه ۲ پیش‌نمایش...']
-      };
-      setResources(prev => [newItem, ...prev]);
-      setUploadSuccessMsg('منبع به صورت محلی ثبت شد.');
+      console.error('Error uploading resource', err);
+      alert('خطا در ارتباط با سرور؛ منبع ثبت نشد.');
+      return;
     }
     setTimeout(() => setUploadSuccessMsg(''), 5000);
   };
@@ -457,10 +665,15 @@ export default function App() {
   // تایید یا رد منبع در پنل مدیریت
   const handleApproveResource = async (id) => {
     try {
-      await api.updateResourceStatus(id, 'approved', authToken);
+      const data = await api.updateResourceStatus(id, 'approved', authToken);
+      if (!data.resource) {
+        alert(data.error || 'سرور منبع را تأیید نکرد.');
+        return;
+      }
       setResources(prev => prev.map(r => r.id === id ? { ...r, status: 'approved' } : r));
     } catch (err) {
-      setResources(prev => prev.map(r => r.id === id ? { ...r, status: 'approved' } : r));
+      console.error('Error approving resource', err);
+      alert('خطا در ارتباط با سرور؛ وضعیت منبع تغییر نکرد.');
     }
   };
 
@@ -490,6 +703,16 @@ export default function App() {
     const s = sec % 60;
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   };
+  const paymentStatusToDisplay = paymentCallbackStatus || (
+    window.location.pathname.replace(/\/$/, '') === '/payment-verify'
+      ? {
+          success: null,
+          message: authToken
+            ? 'در حال بررسی پرداخت...'
+            : 'برای تأیید پرداخت، دوباره وارد حساب کاربری شوید.'
+        }
+      : null
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
@@ -514,9 +737,9 @@ export default function App() {
               >
                 <User className="w-3.5 h-3.5" /> {currentUser.name} ({currentUser.role === 'admin' ? 'مالک' : 'کاربر'})
               </span>
-              {currentUser.role === 'admin' && (
+              {currentUser?.role === 'admin' && (
                 <button
-                  onClick={() => { setIsAdminMode(true); setActiveTab('admin'); }}
+                  onClick={openAdminPanel}
                   className={`px-2.5 py-1 rounded font-medium flex items-center gap-1 transition ${activeTab === 'admin' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-amber-400 hover:bg-slate-800'}`}
                 >
                   <Settings className="w-3.5 h-3.5" /> پنل مدیریت
@@ -535,7 +758,7 @@ export default function App() {
           ) : (
             <div className="flex items-center gap-2">
               <button
-                onClick={() => { setAuthModal('login'); setAuthError(''); }}
+                onClick={() => { setAuthModal('login'); setIsAdminLogin(false); setAuthError(''); }}
                 className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition flex items-center gap-1.5 shadow-sm"
               >
                 <User className="w-3.5 h-3.5" /> ورود / ثبت‌نام
@@ -586,9 +809,9 @@ export default function App() {
             >
               <MessageSquare className="w-4 h-4" /> تالار گفتگو
             </button>
-            {isAdminMode && (
+            {currentUser?.role === 'admin' && (
               <button
-                onClick={() => setActiveTab('admin')}
+                onClick={openAdminPanel}
                 className={`px-4 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-2 ${activeTab === 'admin' ? 'bg-amber-500 text-slate-950 shadow-sm' : 'text-amber-700 hover:bg-amber-50'}`}
               >
                 <Settings className="w-4 h-4" /> پنل مدیریت مالک
@@ -600,6 +823,20 @@ export default function App() {
 
       {/* محتوای اصلی صفحات */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-8">
+        {paymentStatusToDisplay && (
+          <div
+            role="status"
+            className={`mb-6 rounded-xl border p-4 text-sm ${
+              paymentStatusToDisplay.success === true
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : paymentStatusToDisplay.success === false
+                  ? 'border-rose-200 bg-rose-50 text-rose-800'
+                  : 'border-sky-200 bg-sky-50 text-sky-800'
+            }`}
+          >
+            {paymentStatusToDisplay.message}
+          </div>
+        )}
         {/* ================= صفحه ۱: کتابخانه و جستجو ================= */}
         {activeTab === 'library' && (
           <div className="space-y-6">
@@ -1017,6 +1254,104 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {/* بخش ج: مدیریت کاربران و ادمین‌های کمکی */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">مدیریت کاربران و ادمین‌های کمکی</h2>
+                  <p className="text-xs text-slate-500 mt-1">برای اعطای دسترسی مدیریت، کاربر را به ادمین ارتقا دهید.</p>
+                </div>
+                <span className="text-xs text-slate-500">{adminUsers.length} کاربر</span>
+              </div>
+
+              {adminUsersError && (
+                <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                  {adminUsersError}
+                </p>
+              )}
+              {adminUsersMessage && (
+                <p className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700">
+                  {adminUsersMessage}
+                </p>
+              )}
+
+              {adminUsersLoading ? (
+                <p className="py-6 text-center text-xs text-slate-500">در حال دریافت فهرست کاربران...</p>
+              ) : adminUsers.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">کاربری برای نمایش وجود ندارد.</p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {adminUsers.map(user => (
+                    <div key={user.id} className="border-b border-slate-100 py-3 last:border-0">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-bold text-slate-800">{user.name || 'بدون نام'}</p>
+                          <p className="text-xs text-slate-500" dir="ltr">{user.email}</p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {user.role === 'admin' ? (
+                            <span className="w-fit rounded-lg bg-amber-100 px-3 py-2 text-xs font-bold text-amber-800">
+                              ادمین
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={promotingUserId === user.id}
+                              onClick={() => handlePromoteUser(user.id)}
+                              className="w-fit rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60"
+                            >
+                              {promotingUserId === user.id ? 'در حال تغییر...' : 'ارتقا به ادمین کمکی'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdminPasswordUserId(user.id);
+                              setAdminNewPassword('');
+                              setAdminUsersError('');
+                            }}
+                            className="w-fit rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                          >
+                            تغییر رمز عبور
+                          </button>
+                        </div>
+                      </div>
+                      {adminPasswordUserId === user.id && (
+                        <form onSubmit={e => handleAdminPasswordReset(e, user.id)} className="mt-3 flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="password"
+                            value={adminNewPassword}
+                            onChange={e => setAdminNewPassword(e.target.value)}
+                            minLength={8}
+                            maxLength={128}
+                            required
+                            autoComplete="new-password"
+                            placeholder="رمز جدید (حداقل ۸ نویسه)"
+                            className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                            dir="ltr"
+                          />
+                          <button
+                            type="submit"
+                            disabled={resettingAdminUserId === user.id}
+                            className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-60"
+                          >
+                            {resettingAdminUserId === user.id ? 'در حال ذخیره...' : 'ثبت رمز جدید'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setAdminPasswordUserId(null); setAdminNewPassword(''); }}
+                            className="rounded-lg bg-slate-100 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200"
+                          >
+                            انصراف
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>
@@ -1233,12 +1568,58 @@ export default function App() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
                 <User className="w-5 h-5 text-indigo-600" />
-                {authModal === 'login' ? 'ورود به حساب کاربری' : 'ثبت‌نام در سامانه علمیار'}
+                {authModal === 'login'
+                  ? 'ورود به حساب کاربری'
+                  : authModal === 'register'
+                    ? 'ثبت‌نام در سامانه علمیار'
+                    : authModal === 'forgot-password'
+                      ? 'بازیابی رمز عبور'
+                      : 'تنظیم رمز عبور جدید'}
               </h3>
-              <button onClick={() => setAuthModal(null)} className="p-1 rounded-lg text-slate-400 hover:bg-slate-100">
+              <button
+                onClick={() => {
+                  setAuthModal(null);
+                  setIsAdminLogin(false);
+                  setAuthForm(form => ({ ...form, adminSecret: '' }));
+                  setPasswordRecoveryMessage('');
+                  setPasswordRecovery({ token: '', newPassword: '' });
+                }}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {authModal === 'login' && (
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1 text-xs font-bold" role="tablist" aria-label="نوع ورود">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!isAdminLogin}
+                  onClick={() => {
+                    setIsAdminLogin(false);
+                    setAuthForm(form => ({ ...form, adminSecret: '' }));
+                    setAuthError('');
+                  }}
+                  className={`rounded-lg px-3 py-2.5 transition ${!isAdminLogin ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  ورود کاربران
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isAdminLogin}
+                  onClick={() => {
+                    setIsAdminLogin(true);
+                    setAuthForm(form => ({ ...form, adminSecret: '' }));
+                    setAuthError('');
+                  }}
+                  className={`rounded-lg px-3 py-2.5 transition ${isAdminLogin ? 'bg-amber-400 text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  ورود مدیران
+                </button>
+              </div>
+            )}
 
             {authError && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
@@ -1247,7 +1628,24 @@ export default function App() {
               </div>
             )}
 
-            <form onSubmit={authModal === 'login' ? handleLoginSubmit : handleRegisterSubmit} className="space-y-4">
+            {passwordRecoveryMessage && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800 break-all">
+                {passwordRecoveryMessage}
+              </div>
+            )}
+
+            <form
+              onSubmit={
+                authModal === 'login'
+                  ? handleLoginSubmit
+                  : authModal === 'register'
+                    ? handleRegisterSubmit
+                    : authModal === 'forgot-password'
+                      ? handleForgotPasswordSubmit
+                      : handleResetPasswordSubmit
+              }
+              className="space-y-4"
+            >
               {authModal === 'register' && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">نام و نام خانوادگی *</label>
@@ -1267,6 +1665,7 @@ export default function App() {
                 <input
                   type="email"
                   required
+                  readOnly={authModal === 'forgot-reset'}
                   value={authForm.email}
                   onChange={e => setAuthForm({ ...authForm, email: e.target.value })}
                   placeholder="name@university.ac.ir"
@@ -1275,48 +1674,114 @@ export default function App() {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">رمز عبور *</label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={authForm.password}
-                    onChange={e => setAuthForm({ ...authForm, password: e.target.value })}
-                    placeholder="••••••••"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm pl-10"
-                    dir="ltr"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+              {(authModal === 'login' || authModal === 'register' || authModal === 'forgot-reset') && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {authModal === 'forgot-reset' ? 'رمز عبور جدید *' : 'رمز عبور *'}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={authModal === 'forgot-reset' ? 'password' : showPassword ? 'text' : 'password'}
+                      required
+                      minLength={authModal === 'forgot-reset' ? 8 : undefined}
+                      maxLength={authModal === 'forgot-reset' ? 128 : undefined}
+                      value={authModal === 'forgot-reset' ? passwordRecovery.newPassword : authForm.password}
+                      onChange={e => authModal === 'forgot-reset'
+                        ? setPasswordRecovery(form => ({ ...form, newPassword: e.target.value }))
+                        : setAuthForm({ ...authForm, password: e.target.value })}
+                      placeholder="••••••••"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm pl-10"
+                      dir="ltr"
+                    />
+                    {authModal !== 'forgot-reset' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {authModal === 'forgot-reset' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">کد بازیابی *</label>
+                  <input
+                    type="text"
+                    required
+                    value={passwordRecovery.token}
+                    onChange={e => setPasswordRecovery(form => ({ ...form, token: e.target.value.trim() }))}
+                    placeholder="کد دریافتی"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                    dir="ltr"
+                    autoComplete="one-time-code"
+                  />
+                </div>
+              )}
+
+              {authModal === 'register' || (authModal === 'login' && isAdminLogin) ? (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    کد فعال‌سازی اولیهٔ مدیر
+                  </label>
+                  <input
+                    type="password"
+                    value={authForm.adminSecret}
+                    onChange={e => setAuthForm({ ...authForm, adminSecret: e.target.value })}
+                    placeholder="فقط برای ثبت‌نام یا فعال‌سازی اولیهٔ ایمیل مدیر"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                    dir="ltr"
+                    autoComplete="off"
+                  />
+                </div>
+              ) : null}
 
               <button
                 type="submit"
-                className={`w-full py-3 rounded-xl text-sm font-bold text-white shadow-md transition ${theme.bg} ${theme.hoverBg}`}
+                className={`w-full py-3 rounded-xl text-sm font-bold text-white shadow-md transition ${isAdminLogin ? 'bg-amber-500 hover:bg-amber-600 text-slate-950' : `${theme.bg} ${theme.hoverBg}`}`}
               >
-                {authModal === 'login' ? 'تایید و ورود به حساب' : 'تکمیل ثبت‌نام'}
+                {authModal === 'login'
+                  ? (isAdminLogin ? 'ورود به پنل مدیریت' : 'تایید و ورود به حساب')
+                  : authModal === 'register'
+                    ? 'تکمیل ثبت‌نام'
+                    : authModal === 'forgot-password'
+                      ? 'دریافت کد بازیابی'
+                      : 'تغییر رمز عبور'}
               </button>
             </form>
 
-            <div className="text-center pt-2 border-t border-slate-100">
-              {authModal === 'login' ? (
+            <div className="space-y-3 text-center pt-2 border-t border-slate-100">
+              {authModal === 'login' && (
+                <>
                 <p className="text-xs text-slate-500">
                   حساب کاربری ندارید؟{' '}
-                  <button onClick={() => { setAuthModal('register'); setAuthError(''); }} className="text-indigo-600 font-bold hover:underline">
+                  <button onClick={() => { setAuthModal('register'); setIsAdminLogin(false); setAuthForm(form => ({ ...form, adminSecret: '' })); setAuthError(''); }} className="text-indigo-600 font-bold hover:underline">
                     ثبت‌نام کنید
                   </button>
                 </p>
-              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthModal('forgot-password');
+                    setIsAdminLogin(false);
+                    setAuthForm(form => ({ ...form, adminSecret: '' }));
+                    setAuthError('');
+                    setPasswordRecoveryMessage('');
+                    setPasswordRecovery({ token: '', newPassword: '' });
+                  }}
+                  className="text-xs font-bold text-indigo-600 hover:underline"
+                >
+                  رمز عبور را فراموش کرده‌اید؟
+                </button>
+                </>
+              )}
+              {(authModal === 'register' || authModal === 'forgot-password' || authModal === 'forgot-reset') && (
                 <p className="text-xs text-slate-500">
                   قبلاً ثبت‌نام کرده‌اید؟{' '}
-                  <button onClick={() => { setAuthModal('login'); setAuthError(''); }} className="text-indigo-600 font-bold hover:underline">
+                  <button onClick={() => { setAuthModal('login'); setIsAdminLogin(false); setAuthError(''); }} className="text-indigo-600 font-bold hover:underline">
                     وارد شوید
                   </button>
                 </p>
@@ -1339,6 +1804,7 @@ export default function App() {
           }}
         />
       )}
+      <SupportChatWidget />
     </div>
   );
 }

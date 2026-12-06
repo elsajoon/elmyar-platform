@@ -9,6 +9,13 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token_hash CHAR(64) NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS resources (
     id SERIAL PRIMARY KEY,
     title VARCHAR(500) NOT NULL,
@@ -38,6 +45,11 @@ CREATE TABLE IF NOT EXISTS purchases (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS purchases_authority_unique_idx
+    ON purchases (authority)
+    WHERE authority IS NOT NULL;
+CREATE INDEX IF NOT EXISTS purchases_user_id_idx ON purchases (user_id);
+
 CREATE TABLE IF NOT EXISTS forum_posts (
     id SERIAL PRIMARY KEY,
     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -48,6 +60,7 @@ CREATE TABLE IF NOT EXISTS forum_posts (
     likes INTEGER DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS forum_posts_user_id_idx ON forum_posts (user_id);
 
 CREATE TABLE IF NOT EXISTS site_settings (
     key VARCHAR(255) PRIMARY KEY,
@@ -64,6 +77,9 @@ CREATE TABLE IF NOT EXISTS tickets (
     admin_reply TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS resources_user_id_idx ON resources (user_id);
+CREATE INDEX IF NOT EXISTS tickets_user_id_idx ON tickets (user_id);
 
 -- Default site settings
 INSERT INTO site_settings (key, value) VALUES ('platform_name', 'علم‌یار | مرجع تخصصی منابع دانشگاهی') ON CONFLICT (key) DO NOTHING;

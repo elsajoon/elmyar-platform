@@ -1,88 +1,147 @@
-const API_BASE = 'http://localhost:5000/api';
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
 
 const getAuthHeaders = (token) => {
   return token ? { 'Authorization': `Bearer ${token}` } : {};
 };
 
+export class ApiResponseError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'ApiResponseError';
+    this.status = status;
+  }
+}
+
+const request = async (path, options) => {
+  const response = await fetch(`${API_BASE}${path}`, options);
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new ApiResponseError(
+      data?.error || `درخواست با خطا مواجه شد (${response.status}).`,
+      response.status
+    );
+  }
+  if (!data || typeof data !== 'object') {
+    throw new Error('پاسخ نامعتبر از سرور دریافت شد.');
+  }
+  return data;
+};
+
 export const api = {
   async getResources() {
-    const res = await fetch(`${API_BASE}/resources`);
-    const data = await res.json();
+    const data = await request('/resources');
     return data.resources || [];
   },
 
   async getSettings() {
-    const res = await fetch(`${API_BASE}/settings`);
-    const data = await res.json();
+    const data = await request('/settings');
     return data.settings || {};
   },
 
   async getForumPosts() {
-    const res = await fetch(`${API_BASE}/forum`);
-    const data = await res.json();
+    const data = await request('/forum');
     return data.posts || [];
   },
 
-  async login(email, password) {
-    const res = await fetch(`${API_BASE}/auth/login`, {
+  async login(email, password, adminSecret) {
+    return await request('/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, adminSecret })
     });
-    return await res.json();
   },
 
-  async register(name, email, password) {
-    const res = await fetch(`${API_BASE}/auth/register`, {
+  async register(name, email, password, adminSecret) {
+    return await request('/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, password })
+      body: JSON.stringify({ name, email, password, adminSecret })
     });
-    return await res.json();
+  },
+
+  async forgotPassword(email) {
+    return await request('/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+  },
+
+  async resetPassword(email, token, newPassword) {
+    return await request('/auth/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, token, newPassword })
+    });
+  },
+
+  async getAdminUsers(token) {
+    return await request('/admin/users', {
+      headers: getAuthHeaders(token)
+    });
+  },
+
+  async updateUserRole(userId, role, token) {
+    return await request(`/admin/users/${userId}/role`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(token)
+      },
+      body: JSON.stringify({ role })
+    });
+  },
+
+  async resetAdminUserPassword(userId, newPassword, token) {
+    return await request(`/admin/users/${userId}/reset-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(token)
+      },
+      body: JSON.stringify({ newPassword })
+    });
   },
 
   async uploadResource(formData, token) {
-    const res = await fetch(`${API_BASE}/resources`, {
+    return await request('/resources', {
       method: 'POST',
       headers: getAuthHeaders(token),
       body: formData
     });
-    return await res.json();
   },
 
   async getDownloadUrl(resourceId, token) {
-    const res = await fetch(`${API_BASE}/resources/${resourceId}/download`, {
+    return await request(`/resources/${resourceId}/download`, {
       headers: getAuthHeaders(token)
     });
-    return await res.json();
   },
 
-  async requestPayment(resourceId, amount, token) {
-    const res = await fetch(`${API_BASE}/payment/request`, {
+  async requestPayment(resourceId, token) {
+    return await request('/payment/request', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...getAuthHeaders(token)
       },
-      body: JSON.stringify({ resourceId, amount })
+      body: JSON.stringify({ resourceId })
     });
-    return await res.json();
   },
 
-  async verifyPayment(authority, amount, resourceId, token) {
-    const res = await fetch(`${API_BASE}/payment/verify`, {
+  async verifyPayment(authority, token) {
+    return await request('/payment/verify', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...getAuthHeaders(token)
       },
-      body: JSON.stringify({ authority, amount, resourceId })
+      body: JSON.stringify({ authority })
     });
-    return await res.json();
   },
 
   async updateResourceStatus(id, status, token) {
-    const res = await fetch(`${API_BASE}/resources/${id}/status`, {
+    return await request(`/resources/${id}/status`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -90,11 +149,10 @@ export const api = {
       },
       body: JSON.stringify({ status })
     });
-    return await res.json();
   },
 
   async addForumPost(postData, token) {
-    const res = await fetch(`${API_BASE}/forum`, {
+    return await request('/forum', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -102,11 +160,10 @@ export const api = {
       },
       body: JSON.stringify(postData)
     });
-    return await res.json();
   },
 
   async updateSettings(settings, token) {
-    const res = await fetch(`${API_BASE}/settings`, {
+    return await request('/settings', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -114,26 +171,21 @@ export const api = {
       },
       body: JSON.stringify({ settings })
     });
-    return await res.json();
   },
 
   async getUserDashboard(token) {
-    const res = await fetch(`${API_BASE}/user/dashboard`, {
+    return await request('/user/dashboard', {
       headers: getAuthHeaders(token)
     });
-    return await res.json();
   },
 
   async getTickets(token) {
-    const res = await fetch(`${API_BASE}/tickets`, {
-      headers: getAuthHeaders(token)
-    });
-    const data = await res.json();
+    const data = await request('/tickets', { headers: getAuthHeaders(token) });
     return data.tickets || [];
   },
 
   async createTicket(ticketData, token) {
-    const res = await fetch(`${API_BASE}/tickets`, {
+    return await request('/tickets', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -141,6 +193,13 @@ export const api = {
       },
       body: JSON.stringify(ticketData)
     });
-    return await res.json();
+  },
+
+  async sendSupportMessage(messages) {
+    return await request('/support/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages })
+    });
   }
 };

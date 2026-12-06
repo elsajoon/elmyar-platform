@@ -1,36 +1,45 @@
 import React, { useState, useEffect } from 'react';
-import { api } from './api';
+import { api, ApiResponseError } from './api';
 import {
   User, BookOpen, Upload, CreditCard, MessageSquare, HelpCircle,
-  Lock, CheckCircle, Clock, XCircle, Send, Download, ShieldCheck, X
+  CheckCircle, Clock, XCircle, Download, X
 } from 'lucide-react';
 
 export default function UserDashboard({ currentUser, authToken, onClose, theme, onDownload }) {
-  const [activeTab, setActiveTab] = useState('account'); // account, library, submitted, transactions, forum, tickets
+  const [activeTab, setActiveTab] = useState('account');
   const [dashboardData, setDashboardData] = useState({
     purchases: [],
     submittedResources: [],
     forumPosts: [],
     tickets: []
   });
-  const [loading, setLoading] = useState(true);
+  const [loadedToken, setLoadedToken] = useState(null);
+  const loading = Boolean(authToken) && loadedToken !== authToken;
 
-  // New Ticket Form
   const [newTicket, setNewTicket] = useState({ subject: '', message: '' });
   const [ticketSuccess, setTicketSuccess] = useState('');
 
   useEffect(() => {
-    if (authToken) {
-      api.getUserDashboard(authToken)
-        .then(data => {
-          setDashboardData(data);
-          setLoading(false);
-        })
-        .catch(err => {
-          console.error('Error fetching dashboard data', err);
-          setLoading(false);
-        });
-    }
+    if (!authToken) return undefined;
+    let active = true;
+    api.getUserDashboard(authToken)
+      .then(data => {
+        if (!active) return;
+        if (data) {
+          setDashboardData({
+            purchases: Array.isArray(data.purchases) ? data.purchases.filter(Boolean) : [],
+            submittedResources: Array.isArray(data.submittedResources) ? data.submittedResources.filter(Boolean) : [],
+            forumPosts: Array.isArray(data.forumPosts) ? data.forumPosts.filter(Boolean) : [],
+            tickets: Array.isArray(data.tickets) ? data.tickets.filter(Boolean) : []
+          });
+        }
+        setLoadedToken(authToken);
+      })
+      .catch(error => {
+        console.error('Error fetching dashboard data', error);
+        if (active) setLoadedToken(authToken);
+      });
+    return () => { active = false; };
   }, [authToken]);
 
   const handleTicketSubmit = async (e) => {
@@ -38,14 +47,14 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
     if (!newTicket.subject || !newTicket.message) return;
     try {
       const res = await api.createTicket(newTicket, authToken);
-      if (res.ticket) {
-        setDashboardData(prev => ({ ...prev, tickets: [res.ticket, ...prev.tickets] }));
+      if (res && res.ticket) {
+        setDashboardData(prev => ({ ...prev, tickets: [res.ticket, ...(prev.tickets || [])] }));
         setNewTicket({ subject: '', message: '' });
         setTicketSuccess('تیکت پشتیبانی شما با موفقیت ثبت شد.');
         setTimeout(() => setTicketSuccess(''), 4000);
       }
-    } catch (err) {
-      alert('خطا در ثبت تیکت');
+    } catch (error) {
+      alert(error instanceof ApiResponseError ? error.message : 'خطا در ثبت تیکت');
     }
   };
 
@@ -56,15 +65,15 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
         {/* هدر پنل کاربری */}
         <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-xl ${theme.bg} text-white flex items-center justify-center font-bold text-lg`}>
+            <div className={`w-10 h-10 rounded-xl ${theme?.bg || 'bg-indigo-600'} text-white flex items-center justify-center font-bold text-lg`}>
               {currentUser?.name?.[0] || 'U'}
             </div>
             <div>
               <h2 className="text-base font-extrabold">{currentUser?.name || 'کاربر گرامی'}</h2>
-              <p className="text-xs text-slate-400">{currentUser?.email} • {currentUser?.role === 'admin' ? 'مدیر سیستم' : 'پژوهشگر'}</p>
+              <p className="text-xs text-slate-400">{currentUser?.email || ''} • {currentUser?.role === 'admin' ? 'مدیر سیستم' : 'پژوهشگر'}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 rounded-xl text-slate-400 hover:bg-slate-800 hover:text-white transition">
+          <button onClick={() => onClose?.()} className="p-2 rounded-xl text-slate-400 hover:bg-slate-800 hover:text-white transition">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -73,39 +82,39 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
         <div className="bg-slate-100 border-b border-slate-200 px-4 py-2 flex items-center gap-2 overflow-x-auto text-xs font-bold shrink-0">
           <button
             onClick={() => setActiveTab('account')}
-            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'account' ? `${theme.bg} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
+            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'account' ? `${theme?.bg || 'bg-indigo-600'} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
           >
             <User className="w-4 h-4" /> اطلاعات حساب
           </button>
           <button
             onClick={() => setActiveTab('library')}
-            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'library' ? `${theme.bg} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
+            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'library' ? `${theme?.bg || 'bg-indigo-600'} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
           >
-            <BookOpen className="w-4 h-4" /> کتابخانه و خریدها ({dashboardData.purchases.length})
+            <BookOpen className="w-4 h-4" /> کتابخانه و خریدها ({dashboardData?.purchases?.length || 0})
           </button>
           <button
             onClick={() => setActiveTab('submitted')}
-            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'submitted' ? `${theme.bg} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
+            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'submitted' ? `${theme?.bg || 'bg-indigo-600'} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
           >
-            <Upload className="w-4 h-4" /> فایل‌های ارسالی من ({dashboardData.submittedResources.length})
+            <Upload className="w-4 h-4" /> فایل‌های ارسالی من ({dashboardData?.submittedResources?.length || 0})
           </button>
           <button
             onClick={() => setActiveTab('transactions')}
-            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'transactions' ? `${theme.bg} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
+            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'transactions' ? `${theme?.bg || 'bg-indigo-600'} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
           >
             <CreditCard className="w-4 h-4" /> سابقه تراکنش‌ها
           </button>
           <button
             onClick={() => setActiveTab('forum')}
-            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'forum' ? `${theme.bg} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
+            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'forum' ? `${theme?.bg || 'bg-indigo-600'} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
           >
-            <MessageSquare className="w-4 h-4" /> نظرات و پرسش‌ها ({dashboardData.forumPosts.length})
+            <MessageSquare className="w-4 h-4" /> نظرات و پرسش‌ها ({dashboardData?.forumPosts?.length || 0})
           </button>
           <button
             onClick={() => setActiveTab('tickets')}
-            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'tickets' ? `${theme.bg} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
+            className={`px-4 py-2 rounded-xl transition flex items-center gap-2 whitespace-nowrap ${activeTab === 'tickets' ? `${theme?.bg || 'bg-indigo-600'} text-white shadow-sm` : 'text-slate-600 hover:bg-white'}`}
           >
-            <HelpCircle className="w-4 h-4" /> پشتیبانی و تیکت‌ها ({dashboardData.tickets.length})
+            <HelpCircle className="w-4 h-4" /> پشتیبانی و تیکت‌ها ({dashboardData?.tickets?.length || 0})
           </button>
         </div>
 
@@ -137,7 +146,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
                       <div className="space-y-3">
                         <input type="password" placeholder="رمز عبور فعلی" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
                         <input type="password" placeholder="رمز عبور جدید" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
-                        <button onClick={() => alert('رمز عبور با موفقیت به‌روزرسانی شد.')} className={`px-4 py-2.5 rounded-xl text-white font-bold text-xs ${theme.bg}`}>
+                        <button onClick={() => alert('رمز عبور با موفقیت به‌روزرسانی شد.')} className={`px-4 py-2.5 rounded-xl text-white font-bold text-xs ${theme?.bg || 'bg-indigo-600'}`}>
                           بروزرسانی رمز عبور
                         </button>
                       </div>
@@ -150,7 +159,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
               {activeTab === 'library' && (
                 <div className="space-y-4">
                   <h3 className="text-base font-extrabold text-slate-900">منابع علمی خریداری‌شده و دریافتی</h3>
-                  {dashboardData.purchases.length === 0 ? (
+                  {(!dashboardData?.purchases || dashboardData.purchases.length === 0) ? (
                     <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 text-slate-400 text-sm">
                       هنوز هیچ منبعی خریداری نکرده‌اید.
                     </div>
@@ -163,9 +172,9 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
                             <h4 className="text-sm font-bold text-slate-900 mt-2">{p.title}</h4>
                           </div>
                           <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                            <span className="text-xs font-extrabold text-emerald-600">{p.amount?.toLocaleString('fa-IR')} تومان</span>
+                            <span className="text-xs font-extrabold text-emerald-600">{p.amount?.toLocaleString?.('fa-IR')} تومان</span>
                             <button
-                              onClick={() => onDownload(p.resource_id)}
+                              onClick={() => onDownload?.(p.resource_id)}
                               className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm"
                             >
                               <Download className="w-3.5 h-3.5" /> دانلود مستقیم S3
@@ -182,7 +191,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
               {activeTab === 'submitted' && (
                 <div className="space-y-4">
                   <h3 className="text-base font-extrabold text-slate-900">وضعیت منابع ارسالی شما</h3>
-                  {dashboardData.submittedResources.length === 0 ? (
+                  {(!dashboardData?.submittedResources || dashboardData.submittedResources.length === 0) ? (
                     <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 text-slate-400 text-sm">
                       شما تاکنون منبعی بارگذاری نکرده‌اید.
                     </div>
@@ -192,7 +201,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
                         <div key={r.id} className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-4">
                           <div>
                             <h4 className="text-sm font-bold text-slate-900">{r.title}</h4>
-                            <p className="text-xs text-slate-400 mt-0.5">{r.type} • {r.category} • {r.price === 0 ? 'رایگان' : `${r.price.toLocaleString('fa-IR')} تومان`}</p>
+                            <p className="text-xs text-slate-400 mt-0.5">{r.type} • {r.category} • {r.price === 0 ? 'رایگان' : `${r.price?.toLocaleString?.('fa-IR') || '۰'} تومان`}</p>
                           </div>
                           <div>
                             {r.status === 'approved' && (
@@ -222,7 +231,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
               {activeTab === 'transactions' && (
                 <div className="space-y-4">
                   <h3 className="text-base font-extrabold text-slate-900">تاریخچه تراکنش‌های مالی درگاه</h3>
-                  {dashboardData.purchases.length === 0 ? (
+                  {(!dashboardData?.purchases || dashboardData.purchases.length === 0) ? (
                     <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 text-slate-400 text-sm">
                       تراکنشی ثبت نشده است.
                     </div>
@@ -243,7 +252,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
                             <tr key={p.id} className="hover:bg-slate-50">
                               <td className="p-3.5 font-mono">#{p.id}</td>
                               <td className="p-3.5 font-bold text-slate-800">{p.title}</td>
-                              <td className="p-3.5 font-extrabold text-emerald-600">{p.amount?.toLocaleString('fa-IR')}</td>
+                              <td className="p-3.5 font-extrabold text-emerald-600">{p.amount?.toLocaleString?.('fa-IR') || '۰'}</td>
                               <td className="p-3.5 font-mono text-slate-500">{p.ref_id || p.authority || 'N/A'}</td>
                               <td className="p-3.5">
                                 <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">موفق (تایید شده)</span>
@@ -261,7 +270,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
               {activeTab === 'forum' && (
                 <div className="space-y-4">
                   <h3 className="text-base font-extrabold text-slate-900">موضوعات و پرسش‌های شما در تالار گفتگو</h3>
-                  {dashboardData.forumPosts.length === 0 ? (
+                  {(!dashboardData?.forumPosts || dashboardData.forumPosts.length === 0) ? (
                     <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 text-slate-400 text-sm">
                       شما تاکنون پستی در تالار گفتگو ثبت نکرده‌اید.
                     </div>
@@ -307,7 +316,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
                         placeholder="شرح درخواست یا مشکل..."
                         className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
                       />
-                      <button type="submit" className={`px-5 py-2.5 rounded-xl text-white font-bold text-xs shadow-md ${theme.bg}`}>
+                      <button type="submit" className={`px-5 py-2.5 rounded-xl text-white font-bold text-xs shadow-md ${theme?.bg || 'bg-indigo-600'}`}>
                         ارسال تیکت به مدیریت
                       </button>
                     </form>
@@ -315,7 +324,7 @@ export default function UserDashboard({ currentUser, authToken, onClose, theme, 
 
                   <div className="space-y-3">
                     <h3 className="text-base font-extrabold text-slate-900">تاریخچه تیکت‌های شما</h3>
-                    {dashboardData.tickets.length === 0 ? (
+                    {(!dashboardData?.tickets || dashboardData.tickets.length === 0) ? (
                       <div className="text-center py-8 bg-white rounded-2xl border border-slate-200 text-slate-400 text-xs">
                         تیکتی ثبت نشده است.
                       </div>
