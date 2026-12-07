@@ -99,7 +99,7 @@ const supportChatRateLimiter = createRateLimiter(10);
 
 const aiBaseUrl = process.env.AI_BASE_URL || 'https://api.avalai.ir/v1';
 const aiModel = process.env.AI_MODEL || 'gemini-2.5-flash';
-const aiApiKey = process.env.DEEPSEEK_API_KEY?.trim() || process.env.AI_API_KEY?.trim();
+const aiApiKey = process.env.AI_API_KEY?.trim() || process.env.DEEPSEEK_API_KEY?.trim();
 const aiClient = aiApiKey
   ? new OpenAI({ baseURL: aiBaseUrl, apiKey: aiApiKey })
   : null;
@@ -916,7 +916,7 @@ app.post('/api/support/chat', supportChatRateLimiter, async (req, res) => {
     }
     if (error.status === 401 || error.status === 403) {
       const provider = isDeepSeekProvider ? 'DeepSeek' : 'Google Gemini';
-      const keySetting = isDeepSeekProvider ? 'DEEPSEEK_API_KEY' : 'AI_API_KEY';
+      const keySetting = isDeepSeekProvider ? 'AI_API_KEY یا DEEPSEEK_API_KEY' : 'AI_API_KEY';
       return res.status(503).json({
         error: `سرویس ${provider} دسترسی درخواست را رد کرد. کلید معتبر ${keySetting} و فعال‌بودن دسترسی API در حساب ارائه‌دهنده را بررسی کنید.`
       });
