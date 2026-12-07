@@ -49,6 +49,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS purchases_authority_unique_idx
     ON purchases (authority)
     WHERE authority IS NOT NULL;
 CREATE INDEX IF NOT EXISTS purchases_user_id_idx ON purchases (user_id);
+CREATE INDEX IF NOT EXISTS purchases_resource_id_idx ON purchases (resource_id);
 
 CREATE TABLE IF NOT EXISTS forum_posts (
     id SERIAL PRIMARY KEY,
